@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Film">
+<link rel="manifest" href="manifest.json">
+<title>Film</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+:root {
+  --bg: #0c0c0c;
+  --surface: rgba(255,255,255,0.07);
+  --border: rgba(255,255,255,0.11);
+  --text: #f2f0ee;
+  --dim: rgba(242,240,238,0.38);
+  --amber: #d4a861;
+  --r: 18px;
+}
+
+html, body {
+  width: 100%; height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, 'SF Pro Display', BlinkMacSystemFont, sans-serif;
+  overflow: hidden;
+  -webkit-user-select: none; user-select: none;
+}
+
+#app {
+  width: 100%; height: 100%; height: 100dvh;
+  display: flex; flex-direction: column;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* ── Header ── */
+#header {
+  flex-shrink: 0;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 20px 10px;
+}
+
+#logo {
+  font-size: 18px; font-weight: 800;
+  letter-spacing: 0.22em; text-transform: uppercase;
+}
+#logo span { color: var(--amber); }
+
+#ev-wrap {
+  display: flex; align-items: center; gap: 10px;
+}
+#ev-label {
+  font-size: 10px; font-weight: 600;
+  letter-spacing: 0.14em; color: var(--dim);
+  text-transform: uppercase;
+}
+#ev {
+  -webkit-appearance: none; appearance: none;
+  width: 88px; height: 2px;
+  background: var(--border); border-radius: 1px; outline: none;
+}
+#ev::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: var(--amber); cursor: pointer;
+  box-shadow: 0 0 0 3px rgba(212,168,97,0.2);
+}
+
+/* ── Viewfinder ── */
+#vf-wrap {
+  flex: 1; min-height: 0;
+  position: relative;
+  margin: 0 12px;
+}
+
+#vf {
+  width: 100%; height: 100%;
+  position: relative; overflow: hidden;
+  border-radius: var(--r);
+  background: #111;
+}
+
+#video {
+  width: 100%; height: 100%;
+  object-fit: cover; display: block;
+  border-radius: var(--r);
+}
+
+/* overlays */
+#grain-overlay {
+  position: absolute; inset: 0;
+  border-radius: var(--r);
+  pointer-events: none;
+  mix-blend-mode: overlay;
+  opacity: 0;
+  background-size: 220px 220px;
+}
+.grain-active #grain-overlay { opacity: 1; }
+@keyframes grain {
+   0% { background-position:   0%   0%; }
+  14% { background-position: -34% -28%; }
+  28% { background-position:  52%  36%; }
+  42% { background-position: -14%  70%; }
+  57% { background-position:  76% -42%; }
+  71% { background-position: -62%  18%; }
+  85% { background-position:  22%  80%; }
+ 100% { background-position:   0%   0%; }
+}
+.grain-active #grain-overlay { animation: grain 0.7s steps(1) infinite; }
+
+#vignette {
+  position: absolute; inset: 0;
+  border-radius: var(--r);
+  pointer-events: none;
+}
+
+#focus-ring {
+  position: absolute;
+  width: 72px; height: 72px;
+  border: 1.5px solid rgba(255,255,255,0.75);
+  border-radius: 4px;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(1.25);
+  transition: opacity 0.12s, transform 0.15s;
+}
+#focus-ring.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+/* shutter curtains */
+#sc-top, #sc-bot {
+  position: absolute; left: 0; right: 0;
+  background: #000; pointer-events: none;
+  transition: height 0.07s ease-in;
+  height: 0;
+}
+#sc-top { top: 0; }
+#sc-bot { bottom: 0; }
+.shutter-close #sc-top,
+.shutter-close #sc-bot { height: 50%; }
+
+/* HUD */
+#hud-preset {
+  position: absolute; top: 14px; left: 16px;
+  font-size: 10px; font-weight: 700;
+  letter-spacing: 0.16em; text-transform: uppercase;
+  color: rgba(255,255,255,0.45);
+  text-shadow: 0 1px 4px rgba(0,0,0,0.6);
+}
+#hud-frame {
+  position: absolute; top: 14px; right: 16px;
+  font-size: 13px; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: var(--amber);
+  text-shadow: 0 1px 4px rgba(0,0,0,0.6);
+}
+
+/* camera loading/error */
+#cam-loading, #cam-error {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 14px;
+  border-radius: var(--r);
+  background: #111;
+  text-align: center; padding: 24px;
+}
+#cam-error { display: none; }
+.spinner {
+  width: 38px; height: 38px;
+  border: 2px solid rgba(255,255,255,0.08);
+  border-top-color: var(--amber);
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+#cam-error p { color: var(--dim); font-size: 14px; line-height: 1.6; }
+
+/* hidden capture canvas */
+#cap-canvas { display: none; }
+
+/* ── Preset strip ── */
+#preset-wrap {
+  flex-shrink: 0;
+  padding: 13px 12px 8px;
+}
+#presets {
+  display: flex; gap: 9px;
+  overflow-x: auto; scrollbar-width: none;
+  -ms-overflow-style: none; padding-bottom: 2px;
+}
+#presets::-webkit-scrollbar { display: none; }
+
+.preset {
+  flex-shrink: 0; display: flex; flex-direction: column;
+  align-items: center; gap: 7px;
+  padding: 10px 16px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 13px; cursor: pointer;
+  transition: background 0.18s, border-color 0.18s;
+  min-width: 76px;
+}
+.preset.active {
+  background: rgba(212,168,97,0.13);
+  border-color: var(--amber);
+}
+.preset-swatch {
+  width: 34px; height: 34px; border-radius: 8px; overflow: hidden;
+}
+.preset-swatch canvas { width: 100%; height: 100%; display: block; }
+.preset-name {
+  font-size: 9px; font-weight: 700;
+  letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--dim); white-space: nowrap;
+}
+.preset.active .preset-name { color: var(--amber); }
+
+/* ── Controls ── */
+#controls {
+  flex-shrink: 0;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 36px 14px;
+}
+
+.ctrl {
+  width: 54px; height: 54px; border-radius: 50%;
+  background: var(--surface); border: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: transform 0.12s, background 0.12s;
+}
+.ctrl:active { transform: scale(0.9); background: rgba(255,255,255,0.13); }
+.ctrl svg { width: 22px; height: 22px; stroke: var(--text); fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+#shutter {
+  width: 82px; height: 82px; border-radius: 50%;
+  background: transparent; border: 3.5px solid rgba(255,255,255,0.75);
+  position: relative; cursor: pointer; flex-shrink: 0;
+  transition: border-color 0.1s;
+}
+#shutter::after {
+  content: '';
+  position: absolute; inset: 6px;
+  border-radius: 50%; background: #fff;
+  transition: transform 0.1s;
+}
+#shutter:active { border-color: rgba(255,255,255,0.4); }
+#shutter:active::after { transform: scale(0.9); }
+
+/* ── Gallery strip ── */
+#gallery-wrap {
+  flex-shrink: 0; overflow: hidden;
+  height: 0; transition: height 0.28s ease;
+}
+#gallery-wrap.open { height: 106px; }
+#gallery {
+  display: flex; gap: 8px;
+  overflow-x: auto; scrollbar-width: none;
+  -ms-overflow-style: none; padding: 6px 12px 10px;
+}
+#gallery::-webkit-scrollbar { display: none; }
+
+.thumb {
+  width: 88px; height: 88px; flex-shrink: 0;
+  border-radius: 10px; overflow: hidden;
+  border: 1px solid var(--border); cursor: pointer;
+  transition: transform 0.12s;
+}
+.thumb:active { transform: scale(0.94); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* ── Lightbox ── */
+#lightbox {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(0,0,0,0.96);
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 24px;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s;
+  padding: 24px;
+}
+#lightbox.open { opacity: 1; pointer-events: all; }
+#lb-img {
+  max-width: 100%; max-height: 74vh;
+  border-radius: 12px; object-fit: contain;
+}
+#lb-actions {
+  display: flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: center;
+}
+.lb-btn {
+  padding: 13px 26px; border-radius: 13px;
+  border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); font-size: 15px; font-weight: 600;
+  cursor: pointer; letter-spacing: 0.03em;
+}
+#lb-save { background: var(--amber); border-color: var(--amber); color: #000; }
+#lb-del { background: rgba(255,70,70,0.13); border-color: rgba(255,70,70,0.3); color: #ff7070; }
+
+/* ── Permission screen ── */
+#perm {
+  position: fixed; inset: 0; z-index: 200;
+  background: var(--bg);
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 18px;
+  text-align: center; padding: 44px;
+}
+#perm.hidden { display: none; }
+#perm-icon { font-size: 60px; margin-bottom: 4px; }
+#perm h1 { font-size: 28px; font-weight: 800; }
+#perm p { font-size: 16px; color: var(--dim); line-height: 1.6; max-width: 280px; }
+#perm-btn {
+  margin-top: 10px; padding: 16px 44px;
+  background: var(--amber); color: #000;
+  border: none; border-radius: 18px;
+  font-size: 17px; font-weight: 700; cursor: pointer;
+  letter-spacing: 0.03em;
+}
+
+/* ── Capture flash ── */
+@keyframes cap-flash {
+  0%   { opacity: 0.85; }
+  100% { opacity: 0; }
+}
+.cap-flash-el {
+  position: fixed; inset: 0; z-index: 90;
+  background: #fff; pointer-events: none;
+  animation: cap-flash 0.28s ease-out forwards;
+}
+</style>
+</head>
+<body>
+
+<div id="perm">
+  <div id="perm-icon">📷</div>
+  <h1>Film.</h1>
+  <p>Allow camera access to shoot film&#8209;style photos.</p>
+  <button id="perm-btn">Enable Camera</button>
+</div>
+
+<div id="app">
+
+  <div id="header">
+    <div id="logo">FILM<span>.</span></div>
+    <div id="ev-wrap">
+      <span id="ev-label">EV</span>
+      <input type="range" id="ev" min="-60" max="60" value="0" step="1">
+    </div>
+  </div>
+
+  <div id="vf-wrap">
+    <div id="vf">
+      <video id="video" playsinline autoplay muted></video>
+      <div id="grain-overlay"></div>
+      <div id="vignette"></div>
+      <div id="sc-top"></div>
+      <div id="sc-bot"></div>
+      <div id="focus-ring"></div>
+      <div id="hud-preset">DIGITAL</div>
+      <div id="hud-frame">00</div>
+      <div id="cam-loading"><div class="spinner"></div></div>
+      <div id="cam-error"><p>Camera unavailable.<br>Check Settings › Safari › Camera.</p></div>
+    </div>
+    <canvas id="cap-canvas"></canvas>
+  </div>
+
+  <div id="preset-wrap">
+    <div id="presets"></div>
+  </div>
+
+  <div id="controls">
+    <button class="ctrl" id="flip-btn" aria-label="Flip camera">
+      <svg viewBox="0 0 24 24"><path d="M20 7l-4-4-4 4"/><path d="M16 3v12a2 2 0 0 1-2 2H4"/><path d="M4 17l4 4 4-4"/><path d="M8 21V9a2 2 0 0 1 2-2h10"/></svg>
+    </button>
+    <button id="shutter" aria-label="Take photo"></button>
+    <button class="ctrl" id="gallery-btn" aria-label="Gallery">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+    </button>
+  </div>
+
+  <div id="gallery-wrap">
+    <div id="gallery"></div>
+  </div>
+
+</div>
+
+<div id="lightbox">
+  <img id="lb-img" src="" alt="">
+  <div id="lb-actions">
+    <button class="lb-btn" id="lb-del">Delete</button>
+    <button class="lb-btn" id="lb-save">Save Photo</button>
+    <button class="lb-btn" id="lb-close">Close</button>
+  </div>
+</div>
+
+<script>
+// ─────────────────────────────────────────
+// Presets
+// ─────────────────────────────────────────
+const PRESETS = [
+  {
+    id: 'digital',
+    name: 'Digital',
+    label: 'DIGITAL',
+    cssFilter: '',
+    grain: 0,
+    vigOpacity: 0,
+    swatchColors: ['#4488cc', '#88aacc', '#ccddee'],
+    process: null,
+  },
+  {
+    id: 'bw',
+    name: 'B&W',
+    label: 'B & W',
+    cssFilter: 'grayscale(100%) contrast(1.14) brightness(0.89)',
+    grain: 0.1,
+    vigOpacity: 0.5,
+    swatchColors: ['#222', '#777', '#ccc'],
+    process: processBW,
+  },
+  {
+    id: 'portra',
+    name: 'Portra 400',
+    label: 'PORTRA 400',
+    cssFilter: 'sepia(18%) saturate(87%) contrast(91%) brightness(107%)',
+    grain: 0.065,
+    vigOpacity: 0.32,
+    swatchColors: ['#b87a50', '#d4a068', '#e8c89a'],
+    process: processPortra,
+  },
+  {
+    id: 'mjuii',
+    name: 'mju-ii',
+    label: 'MJU-II',
+    cssFilter: 'contrast(108%) saturate(113%) brightness(104%) hue-rotate(-4deg)',
+    grain: 0.05,
+    vigOpacity: 0.28,
+    swatchColors: ['#5a7ea8', '#8aaac8', '#c2d4e4'],
+    process: processMjuII,
+  },
+];
+
+// ─────────────────────────────────────────
+// State
+// ─────────────────────────────────────────
+let preset    = PRESETS[2]; // Default: Portra 400
+let facing    = 'environment';
+let stream    = null;
+let photos    = [];
+let lbIndex   = -1;
+let frameN    = 0;
+let capturing = false;
+let grainURL  = null;
+
+// ─────────────────────────────────────────
+// DOM
+// ─────────────────────────────────────────
+const $  = id => document.getElementById(id);
+const video      = $('video');
+const capCanvas  = $('cap-canvas');
+const grainEl    = $('grain-overlay');
+const vigEl      = $('vignette');
+const focusRing  = $('focus-ring');
+const hudPreset  = $('hud-preset');
+const hudFrame   = $('hud-frame');
+const camLoading = $('cam-loading');
+const camError   = $('cam-error');
+const presetsEl  = $('presets');
+const galleryEl  = $('gallery');
+const galleryWrap= $('gallery-wrap');
+const lightbox   = $('lightbox');
+const lbImg      = $('lb-img');
+const vfEl       = $('vf');
+const perm       = $('perm');
+
+// ─────────────────────────────────────────
+// Grain texture
+// ─────────────────────────────────────────
+function buildGrainURL() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  const id = ctx.createImageData(256, 256);
+  const d = id.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = Math.random() * 255 | 0;
+    d[i] = d[i+1] = d[i+2] = v;
+    d[i+3] = 255;
+  }
+  ctx.putImageData(id, 0, 0);
+  return c.toDataURL();
+}
+
+// ─────────────────────────────────────────
+// Camera
+// ─────────────────────────────────────────
+async function startCamera(facingMode) {
+  camLoading.style.display = 'flex';
+  camError.style.display = 'none';
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: facingMode },
+        width:  { ideal: 3840 },
+        height: { ideal: 2880 },
+      },
+      audio: false,
+    });
+    video.srcObject = stream;
+    await video.play();
+    facing = facingMode;
+    camLoading.style.display = 'none';
+  } catch (e) {
+    console.error(e);
+    camLoading.style.display = 'none';
+    camError.style.display = 'flex';
+  }
+}
+
+// ─────────────────────────────────────────
+// Apply preset (live preview)
+// ─────────────────────────────────────────
+function applyPreset(p) {
+  preset = p;
+  video.style.filter = liveFilter(p);
+  hudPreset.textContent = p.label;
+
+  // grain overlay
+  if (p.grain > 0) {
+    grainEl.style.backgroundImage = `url(${grainURL})`;
+    grainEl.style.opacity = p.grain;
+    vfEl.classList.add('grain-active');
+  } else {
+    vfEl.classList.remove('grain-active');
+    grainEl.style.opacity = 0;
+  }
+
+  // vignette
+  if (p.vigOpacity > 0) {
+    vigEl.style.background =
+      `radial-gradient(ellipse at center, transparent 42%, rgba(0,0,0,${p.vigOpacity}) 100%)`;
+  } else {
+    vigEl.style.background = 'none';
+  }
+
+  // preset buttons
+  document.querySelectorAll('.preset').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.id === p.id);
+  });
+}
+
+function liveFilter(p) {
+  const ev = +$('ev').value;
+  const b = 1 + ev / 250;
+  if (!p.cssFilter) return ev ? `brightness(${b})` : '';
+  return p.cssFilter.replace(/brightness\(([^)]+)\)/, (_, v) =>
+    `brightness(${(+v * b).toFixed(3)})`);
+}
+
+// ─────────────────────────────────────────
+// Preset swatches
+// ─────────────────────────────────────────
+function buildSwatches() {
+  presetsEl.innerHTML = '';
+  PRESETS.forEach(p => {
+    const btn = document.createElement('button');
+    btn.className = 'preset';
+    btn.dataset.id = p.id;
+
+    const sw = document.createElement('div');
+    sw.className = 'preset-swatch';
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const ctx = c.getContext('2d');
+    const grd = ctx.createLinearGradient(0, 0, 64, 64);
+    grd.addColorStop(0,   p.swatchColors[0]);
+    grd.addColorStop(0.5, p.swatchColors[1]);
+    grd.addColorStop(1,   p.swatchColors[2]);
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, 64, 64);
+    // small film sprocket holes
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    for (let y = 6; y < 64; y += 14) {
+      ctx.beginPath(); ctx.arc(6, y, 3, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(58, y, 3, 0, Math.PI*2); ctx.fill();
+    }
+    sw.appendChild(c);
+
+    const name = document.createElement('div');
+    name.className = 'preset-name';
+    name.textContent = p.name;
+
+    btn.appendChild(sw);
+    btn.appendChild(name);
+    btn.addEventListener('click', () => applyPreset(p));
+    presetsEl.appendChild(btn);
+  });
+}
+
+// ─────────────────────────────────────────
+// Canvas color processing (capture)
+// ─────────────────────────────────────────
+function captureProcess(p, evVal) {
+  const ctx = capCanvas.getContext('2d');
+  const { width: w, height: h } = capCanvas;
+
+  ctx.filter = 'none';
+  ctx.drawImage(video, 0, 0, w, h);
+
+  if (evVal !== 0) applyEV(ctx, w, h, evVal);
+
+  if (p.process) p.process(ctx, w, h);
+
+  addGrain(ctx, w, h, p.grain * 380);
+
+  if (p.vigOpacity > 0) addVignette(ctx, w, h, p.vigOpacity);
+}
+
+function applyEV(ctx, w, h, ev) {
+  const f = Math.pow(2, ev / 120);
+  ctx.globalCompositeOperation = f > 1 ? 'screen' : 'multiply';
+  const a = Math.abs(1 - f) * 0.55;
+  ctx.fillStyle = f > 1 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function processBW(ctx, w, h) {
+  const id = ctx.getImageData(0, 0, w, h);
+  const d = id.data;
+  for (let i = 0; i < d.length; i += 4) {
+    // luminance (Rec.601 weights, slight red boost for film look)
+    let l = d[i] * 0.32 + d[i+1] * 0.58 + d[i+2] * 0.10;
+    // subtle S-curve for contrast
+    l = sCurve(l / 255, 0.06) * 255;
+    d[i] = d[i+1] = d[i+2] = clamp(l);
+  }
+  ctx.putImageData(id, 0, 0);
+}
+
+function processPortra(ctx, w, h) {
+  const id = ctx.getImageData(0, 0, w, h);
+  const d = id.data;
+  for (let i = 0; i < d.length; i += 4) {
+    let r = d[i]/255, g = d[i+1]/255, b = d[i+2]/255;
+
+    // lift blacks (film base fog, warm cast)
+    r = r * 0.93 + 0.058;
+    g = g * 0.92 + 0.042;
+    b = b * 0.89 + 0.026;
+
+    // reduce saturation ~10%
+    const avg = (r + g + b) / 3;
+    r = avg + (r-avg) * 0.90;
+    g = avg + (g-avg) * 0.90;
+    b = avg + (b-avg) * 0.90;
+
+    // warm shift: boost red, cut blue
+    r = Math.min(1, r * 1.035);
+    g = Math.min(1, g * 1.010);
+    b = Math.min(1, b * 0.965);
+
+    // soft highlight rolloff
+    d[i]   = clamp(softClamp(r) * 255);
+    d[i+1] = clamp(softClamp(g) * 255);
+    d[i+2] = clamp(softClamp(b) * 255);
+  }
+  ctx.putImageData(id, 0, 0);
+}
+
+function processMjuII(ctx, w, h) {
+  const id = ctx.getImageData(0, 0, w, h);
+  const d = id.data;
+  for (let i = 0; i < d.length; i += 4) {
+    let r = d[i]/255, g = d[i+1]/255, b = d[i+2]/255;
+
+    // micro-contrast via S-curve
+    r = sCurve(r, 0.045);
+    g = sCurve(g, 0.045);
+    b = sCurve(b, 0.045);
+
+    // punch up saturation
+    const avg = (r+g+b)/3;
+    r = avg + (r-avg) * 1.11;
+    g = avg + (g-avg) * 1.09;
+    b = avg + (b-avg) * 1.07;
+
+    // split-tone: warm shadows, neutral highlights
+    const lum = r*0.3 + g*0.59 + b*0.11;
+    r = Math.min(1, r + (1-lum) * 0.012);
+    b = Math.min(1, b + lum * 0.008);
+
+    d[i]   = clamp(r * 255);
+    d[i+1] = clamp(g * 255);
+    d[i+2] = clamp(b * 255);
+  }
+  ctx.putImageData(id, 0, 0);
+}
+
+function addGrain(ctx, w, h, strength) {
+  if (strength <= 0) return;
+  const id = ctx.getImageData(0, 0, w, h);
+  const d = id.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const n = (Math.random() - 0.5) * strength;
+    d[i]   = clamp(d[i]   + n);
+    d[i+1] = clamp(d[i+1] + n);
+    d[i+2] = clamp(d[i+2] + n);
+  }
+  ctx.putImageData(id, 0, 0);
+}
+
+function addVignette(ctx, w, h, intensity) {
+  const g = ctx.createRadialGradient(
+    w/2, h/2, Math.min(w,h)*0.28,
+    w/2, h/2, Math.max(w,h)*0.78
+  );
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, `rgba(0,0,0,${intensity})`);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+}
+
+function sCurve(v, s) {
+  const p = 1 + s * 2;
+  return v < 0.5 ? 0.5 * Math.pow(2*v, p) : 1 - 0.5 * Math.pow(2*(1-v), p);
+}
+function softClamp(v) {
+  return v <= 0.88 ? v : 0.88 + (1 - Math.exp(-(v-0.88)*6)) * 0.12;
+}
+function clamp(v) { return v < 0 ? 0 : v > 255 ? 255 : v | 0; }
+
+// ─────────────────────────────────────────
+// Capture
+// ─────────────────────────────────────────
+async function capture() {
+  if (capturing || !stream) return;
+  capturing = true;
+
+  // shutter animation
+  vfEl.classList.add('shutter-close');
+  setTimeout(() => vfEl.classList.remove('shutter-close'), 150);
+
+  // flash
+  const fl = document.createElement('div');
+  fl.className = 'cap-flash-el';
+  document.body.appendChild(fl);
+  setTimeout(() => fl.remove(), 300);
+
+  // set canvas size (cap at 2560 on longest side)
+  const track = stream.getVideoTracks()[0];
+  const settings = track.getSettings();
+  let iw = settings.width  || video.videoWidth  || 1920;
+  let ih = settings.height || video.videoHeight || 1080;
+  const maxDim = 2560;
+  if (Math.max(iw, ih) > maxDim) {
+    const sc = maxDim / Math.max(iw, ih);
+    iw = Math.round(iw * sc);
+    ih = Math.round(ih * sc);
+  }
+  capCanvas.width  = iw;
+  capCanvas.height = ih;
+
+  const evVal = +$('ev').value;
+  captureProcess(preset, evVal);
+
+  const url = capCanvas.toDataURL('image/jpeg', 0.93);
+  photos.unshift(url);
+  frameN++;
+  hudFrame.textContent = String(frameN).padStart(2, '0');
+  addThumb(url);
+  galleryWrap.classList.add('open');
+
+  setTimeout(() => { capturing = false; }, 350);
+}
+
+// ─────────────────────────────────────────
+// Gallery & lightbox
+// ─────────────────────────────────────────
+function addThumb(url) {
+  const div = document.createElement('div');
+  div.className = 'thumb';
+  const img = document.createElement('img');
+  img.src = url; img.alt = '';
+  div.appendChild(img);
+  const idx = photos.indexOf(url);
+  div.addEventListener('click', () => openLightbox(idx));
+  galleryEl.prepend(div);
+}
+
+function rebuildGallery() {
+  galleryEl.innerHTML = '';
+  photos.forEach((url, i) => {
+    const div = document.createElement('div');
+    div.className = 'thumb';
+    const img = document.createElement('img');
+    img.src = url; img.alt = '';
+    div.appendChild(img);
+    div.addEventListener('click', () => openLightbox(i));
+    galleryEl.appendChild(div);
+  });
+}
+
+function openLightbox(i) {
+  lbIndex = i;
+  lbImg.src = photos[i];
+  lightbox.classList.add('open');
+}
+function closeLightbox() { lightbox.classList.remove('open'); lbIndex = -1; }
+
+async function savePhoto() {
+  if (lbIndex < 0) return;
+  const url = photos[lbIndex];
+  // Web Share API (iOS Photos integration)
+  if (navigator.share && navigator.canShare) {
+    try {
+      const res = await fetch(url);
+      const blob = await res.blob();
+      const file = new File([blob], `film-${Date.now()}.jpg`, { type: 'image/jpeg' });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Film photo' });
+        return;
+      }
+    } catch (e) { /* fall through */ }
+  }
+  const a = document.createElement('a');
+  a.download = `film-${Date.now()}.jpg`;
+  a.href = url; a.click();
+}
+
+function deletePhoto() {
+  if (lbIndex < 0) return;
+  photos.splice(lbIndex, 1);
+  rebuildGallery();
+  if (photos.length === 0) galleryWrap.classList.remove('open');
+  closeLightbox();
+}
+
+// ─────────────────────────────────────────
+// Events
+// ─────────────────────────────────────────
+$('shutter').addEventListener('click', capture);
+$('flip-btn').addEventListener('click', () =>
+  startCamera(facing === 'environment' ? 'user' : 'environment'));
+$('gallery-btn').addEventListener('click', () =>
+  galleryWrap.classList.toggle('open'));
+$('lb-save').addEventListener('click', savePhoto);
+$('lb-del').addEventListener('click', deletePhoto);
+$('lb-close').addEventListener('click', closeLightbox);
+lightbox.addEventListener('click', e => { if (e.target === lightbox) closeLightbox(); });
+$('ev').addEventListener('input', () => { video.style.filter = liveFilter(preset); });
+
+vfEl.addEventListener('click', e => {
+  const r = vfEl.getBoundingClientRect();
+  focusRing.style.left = (e.clientX - r.left) + 'px';
+  focusRing.style.top  = (e.clientY - r.top) + 'px';
+  focusRing.classList.add('show');
+  setTimeout(() => focusRing.classList.remove('show'), 900);
+});
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' || e.code === 'Enter') capture();
+  if (e.code === 'Escape') closeLightbox();
+});
+
+$('perm-btn').addEventListener('click', () => {
+  perm.classList.add('hidden');
+  startCamera('environment');
+});
+
+// ─────────────────────────────────────────
+// Init
+// ─────────────────────────────────────────
+function init() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    perm.classList.add('hidden');
+    camLoading.style.display = 'none';
+    camError.style.display = 'flex';
+    return;
+  }
+  grainURL = buildGrainURL();
+  buildSwatches();
+  applyPreset(preset);
+  // show permission screen (iOS needs user gesture)
+  perm.classList.remove('hidden');
+}
+
+init();
+</script>
+</body>
+</html>
